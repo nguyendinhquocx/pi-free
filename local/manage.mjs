@@ -14,16 +14,17 @@ const HOSTS = Object.keys(IMPORT_BUDGET_MS);
 
 const run = (cmd, opts = {}) => execSync(cmd, { cwd: ROOT, encoding: "utf8", timeout: 300_000, ...opts });
 
-/** Bundle vào thư mục tạm, chỉ thay runtime khi build xong. Bản cũ giữ ở backups/ để rollback. */
+/** Build xong mới đổi chỗ bằng rename, không copy/xoá runtime đang chạy. Bản cũ giữ ở backups/ để rollback. */
 function deploy(agentDir = AGENT_DIR) {
 	const dest = join(agentDir, "extensions", "pi-free");
-	const stage = mkdtempSync(join(tmpdir(), "pi-free-build-"));
+	// backups/ nằm ngoài extensions/ (Pi không nạp) và cùng ổ đĩa, nên rename là một bước.
+	const backups = join(agentDir, "backups");
+	mkdirSync(backups, { recursive: true });
+	const stage = mkdtempSync(join(backups, "pi-free.new-"));
 	const out = join(stage, "local", "dist");
 	mkdirSync(out, { recursive: true });
-	// Banner chạy trước mọi module: log mặc định của upstream là debug, ghi mỗi session.
-	const banner = "process.env.PI_FREE_LOG_LEVEL ??= 'warn';";
 	run(
-		`npx -y esbuild@0.28.1 local/index.ts --bundle --platform=node --format=esm --outfile="${join(out, "index.js")}" --external:@earendil-works/* "--banner:js=${banner}" --log-level=warning`,
+		`npx -y esbuild@0.28.1 local/index.ts --bundle --platform=node --format=esm --outfile="${join(out, "index.js")}" --external:@earendil-works/* --log-level=warning`,
 	);
 	cpSync(join(ROOT, "provider-failover", "benchmarks.json"), join(out, "benchmarks.json"));
 	cpSync(join(ROOT, "LICENSE"), join(stage, "LICENSE"));
@@ -33,21 +34,24 @@ function deploy(agentDir = AGENT_DIR) {
 		join(stage, "package.json"),
 		JSON.stringify({ name: "pi-free-local", version: `${commit}${dirty}`, type: "module", pi: { extensions: ["./local/dist/index.js"] } }, null, 2),
 	);
-	if (existsSync(dest)) {
-		if (lstatSync(dest).isSymbolicLink()) throw new Error(`${dest} là link/junction, gỡ tay trước khi deploy`);
-		// Backup phải nằm ngoài extensions/, nếu không Pi nạp luôn cả bản cũ.
-		const backup = join(agentDir, "backups", "pi-free");
-		rmSync(backup, { recursive: true, force: true });
-		mkdirSync(dirname(backup), { recursive: true });
-		cpSync(dest, backup, { recursive: true });
-		rmSync(dest, { recursive: true, force: true });
-	}
 	mkdirSync(dirname(dest), { recursive: true });
+	const old = `${stage}.old`;
+	const hadOld = existsSync(dest);
+	if (hadOld) {
+		if (lstatSync(dest).isSymbolicLink()) throw new Error(`${dest} là link/junction, gỡ tay trước khi deploy`);
+		renameSync(dest, old);
+	}
 	try {
 		renameSync(stage, dest);
-	} catch {
-		cpSync(stage, dest, { recursive: true });
-		rmSync(stage, { recursive: true, force: true });
+	} catch (error) {
+		if (hadOld) renameSync(old, dest);
+		throw error;
+	}
+	// Chỉ thay backup cũ sau khi bản mới đã vào chỗ.
+	if (hadOld) {
+		const backup = join(backups, "pi-free");
+		rmSync(backup, { recursive: true, force: true });
+		renameSync(old, backup);
 	}
 	console.log(`deployed ${commit}${dirty} -> ${dest}`);
 }
@@ -65,6 +69,7 @@ function sandbox() {
 		LI_CODING_AGENT_DIR: agent,
 		// Key giả: đủ để model hiện trong danh sách, không gọi model nào.
 		KILO_API_KEY: "fake-list-only",
+		CLINE_API_KEY: "fake-list-only",
 		OPENROUTER_API_KEY: "sk-or-fake-list-only",
 		npm_config_cache: process.env.npm_config_cache || join(process.env.LOCALAPPDATA || homedir(), "npm-cache"),
 	});
@@ -84,7 +89,8 @@ function listModels(host, box, extra = "") {
 					const j = JSON.parse(line);
 					if (j.command !== "get_available_models") continue;
 					const count = {};
-					for (const m of j.data.models) count[m.provider] = (count[m.provider] || 0) + 1;
+					for (const m of j.data.models) (count[m.provider] ||= []).push(m.id);
+					for (const ids of Object.values(count)) ids.sort();
 					process.stdout.write(JSON.stringify(count));
 					buf = "";
 					return stop(0);
@@ -126,11 +132,21 @@ function gate() {
 		for (const host of HOSTS) {
 			const base = listModels(host, box, "-ne");
 			const full = listModels(host, box);
-			check((full.kilo ?? 0) > 0, `${host}: kilo có model (${full.kilo ?? 0})`);
-			check(full.openrouter === base.openrouter, `${host}: openrouter không đổi (${base.openrouter} -> ${full.openrouter})`);
+			for (const id of ["kilo", "cline"]) {
+				check((full[id]?.length ?? 0) > 0, `${host}: ${id} có model (${full[id]?.length ?? 0})`);
+			}
+			const before = base.openrouter ?? [];
+			const after = full.openrouter ?? [];
+			check(
+				before.length > 0 && JSON.stringify(before) === JSON.stringify(after),
+				`${host}: openrouter giữ đúng danh sách (${before.length} -> ${after.length})`,
+			);
 			const samples = [1, 2, 3].map(() => importMs(host, box)).filter((n) => n !== null).sort((a, b) => a - b);
-			const median = samples[Math.floor(samples.length / 2)];
-			check(median !== undefined && median <= IMPORT_BUDGET_MS[host], `${host}: import median ${median}ms <= ${IMPORT_BUDGET_MS[host]}ms`);
+			const median = samples[1];
+			check(
+				samples.length === 3 && median <= IMPORT_BUDGET_MS[host],
+				`${host}: import median ${median}ms <= ${IMPORT_BUDGET_MS[host]}ms (${samples.length}/3 mẫu)`,
+			);
 		}
 		const after = JSON.parse(readFileSync(settings, "utf8")).enabledModels;
 		check(JSON.stringify(after) === JSON.stringify(JSON.parse(scoped).enabledModels), "enabledModels (list mặc định Ctrl+L) không bị sửa");
@@ -157,7 +173,8 @@ function upstream(tag) {
 	run("git fetch -q upstream --tags");
 	run(`git switch -c candidate/${tag}`);
 	run(`git merge --no-edit ${tag}`, { stdio: "inherit" });
-	gate();
+	// Process mới để chạy gate của candidate, không phải bản đã nạp trước khi merge.
+	run("node local/manage.mjs gate", { stdio: "inherit", timeout: 900_000 });
 	console.log(`Gate PASS. Gộp: git switch quoc/stable && git merge --ff-only candidate/${tag} && node local/manage.mjs deploy`);
 }
 
