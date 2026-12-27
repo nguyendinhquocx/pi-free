@@ -1,6 +1,6 @@
 /**
- * Bổ sung vào provider `openrouter` có sẵn những model free mà catalog của Pi chưa có.
- * Chỉ THÊM, không ẩn hay sửa model đang có; vẫn dùng login OpenRouter hiện tại.
+ * Provider `openrouter` có sẵn, mặc định chỉ hiện model free còn sống (theo API live);
+ * `/toggle-openrouter` đổi sang toàn bộ. Model image/classifier giữ nguyên, login giữ nguyên.
  */
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -9,7 +9,9 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 
 const PROVIDER = "openrouter";
 const TTL_MS = 6 * 60 * 60 * 1000;
-const CACHE = join(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"), "openrouter-free.json");
+const AGENT_DIR = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+const CACHE = join(AGENT_DIR, "openrouter-free.json");
+const VIEW = join(AGENT_DIR, "openrouter-view.json");
 
 type LiveModel = {
 	id: string;
@@ -56,29 +58,48 @@ async function fetchFree(): Promise<Cache> {
 	return cache;
 }
 
-function addMissing(pi: ExtensionAPI, ctx: ExtensionContext, live: LiveModel[]) {
+async function readShowAll(): Promise<boolean> {
+	try {
+		return JSON.parse(await readFile(VIEW, "utf8"))?.all === true;
+	} catch {
+		return false;
+	}
+}
+
+/** Trả về số model chat đang hiện. */
+function applyView(pi: ExtensionAPI, ctx: ExtensionContext, live: LiveModel[], showAll: boolean): number {
 	const registry = ctx.modelRegistry as any;
-	// registerProvider thay toàn bộ danh sách, nên phải giữ cả image và classifier.
-	// Giới hạn: danh sách này cố định tới hết session, catalog Pi làm mới sau đó chỉ thấy ở session sau.
+	// Gỡ lớp phủ cũ để luôn tính lại từ catalog gốc của Pi.
+	pi.unregisterProvider(PROVIDER);
+	// Danh sách cố định tới hết session, catalog Pi làm mới sau đó chỉ thấy ở session sau.
 	const chat = registry.getAll().filter((m: any) => m.provider === PROVIDER);
+	if (chat.length === 0) return 0;
 	const have = new Set(chat.map((m: any) => m.id));
-	const missing = live.filter((m) => !have.has(m.id));
-	if (chat.length === 0 || missing.length === 0) return;
 	// Chỉ điền các trường chung, không copy cấu hình riêng (headers, compat...) của model nào.
-	const added = missing.map((m) => ({
-		id: m.id,
-		name: m.name,
-		api: "openai-completions",
-		provider: PROVIDER,
-		baseUrl: "https://openrouter.ai/api/v1",
-		reasoning: m.supported_parameters?.includes("reasoning") ?? false,
-		input: m.architecture?.input_modalities?.includes("image") ? ["text", "image"] : ["text"],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: m.context_length,
-		maxTokens: m.top_provider?.max_completion_tokens || 16384,
-	}));
+	const added = live
+		.filter((m) => !have.has(m.id))
+		.map((m) => ({
+			id: m.id,
+			name: m.name,
+			api: "openai-completions",
+			provider: PROVIDER,
+			baseUrl: "https://openrouter.ai/api/v1",
+			reasoning: m.supported_parameters?.includes("reasoning") ?? false,
+			input: m.architecture?.input_modalities?.includes("image") ? ["text", "image"] : ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: m.context_length,
+			maxTokens: m.top_provider?.max_completion_tokens || 16384,
+		}));
+	// Catalog còn giữ vài bản ":free" đã bị OpenRouter gỡ (gọi vào là 404), nên đối chiếu với danh sách live.
+	// Chưa có danh sách live (offline lần đầu) thì tạm tin đuôi ":free".
+	const alive = new Set(live.map((m) => m.id));
+	const isFree = (m: any) => m.id === "openrouter/free" || (m.id.endsWith(":free") && (alive.size === 0 || alive.has(m.id)));
+	const models = showAll ? [...chat, ...added] : [...chat, ...added].filter(isFree);
+	if (showAll && added.length === 0) return chat.length;
+	// registerProvider thay toàn bộ danh sách, nên phải giữ cả image và classifier.
 	const other = ["image", "classifier"].flatMap((type) => registry.getModelsOfType?.(type, PROVIDER) ?? []);
-	pi.registerProvider(PROVIDER, { models: [...chat, ...added, ...other] as any });
+	pi.registerProvider(PROVIDER, { models: [...models, ...other] as any });
+	return models.length;
 }
 
 export default function openrouterFree(pi: ExtensionAPI) {
@@ -90,13 +111,23 @@ export default function openrouterFree(pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
 		const mine = ++generation;
 		const cache = await readCache();
-		addMissing(pi, ctx, cache.models);
+		applyView(pi, ctx, cache.models, await readShowAll());
 		if (Date.now() - cache.fetchedAt < TTL_MS || process.env.PI_OFFLINE) return;
 		// Chạy nền: mạng chậm hay lỗi không được giữ chân session.
 		void fetchFree()
-			.then((fresh) => {
-				if (mine === generation) addMissing(pi, ctx, fresh.models);
+			.then(async (fresh) => {
+				const showAll = await readShowAll();
+				if (mine === generation) applyView(pi, ctx, fresh.models, showAll);
 			})
 			.catch((error) => console.debug("openrouter-free:", error?.message));
+	});
+	pi.registerCommand("toggle-openrouter", {
+		description: "OpenRouter: đổi giữa chỉ model free và toàn bộ",
+		handler: async (_args, ctx) => {
+			const showAll = !(await readShowAll());
+			await writeFile(VIEW, JSON.stringify({ all: showAll }));
+			const count = applyView(pi, ctx, (await readCache()).models, showAll);
+			ctx.ui.notify(`OpenRouter: ${showAll ? "toàn bộ" : "chỉ free"} (${count} model)`, "info");
+		},
 	});
 }

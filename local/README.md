@@ -1,13 +1,13 @@
 # Lớp riêng của quoc (nhánh `quoc/stable`, gốc `v2.11.0`)
 
-Nạp Kilo, và bổ sung model free live vào provider `openrouter` sẵn có (`local/openrouter-free.ts`). Khác bản gốc ở thư mục `local/` và một dòng `pi.extensions` trong `package.json`.
+Nạp Kilo, và provider `openrouter` sẵn có mặc định chỉ hiện model free live (`local/openrouter-free.ts`). Khác bản gốc ở thư mục `local/` và một dòng `pi.extensions` trong `package.json`.
 
 Không nạp: global commands, auto-fallback, telemetry, quota monitor, OpenRouter free view, opencode-free.
 
 ## Dùng
 
 - Kilo: `/login kilo`, rồi `Ctrl+L`.
-- OpenRouter: dùng login sẵn có. Model free mới tự thêm, làm mới 6 giờ một lần (cache `~/.pi/agent/openrouter-free.json`).
+- OpenRouter: dùng login sẵn có. Mặc định chỉ hiện model free còn sống; `/toggle-openrouter` đổi sang toàn bộ (nhớ trong `~/.pi/agent/openrouter-view.json`). Làm mới 6 giờ một lần (cache `~/.pi/agent/openrouter-free.json`).
   Giới hạn: danh sách openrouter cố định từ lúc mở session; chọn model mới thêm bằng `--model` trên dòng lệnh có thể chưa nhận.
 - `opencode-free` cố ý không nạp: docs OpenCode chỉ cho dùng model free qua client của họ.
 - Chỉ chọn tay. Không đưa vào model-policy hay auto-route cho sub/EP.

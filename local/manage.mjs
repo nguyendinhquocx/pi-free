@@ -173,16 +173,22 @@ function gate() {
 			check(reachedServer(full.reply), `${host}: gọi model openrouter mới thêm tới được server (${full.reply.slice(0, 120)})`);
 			check((full.ids.kilo?.length ?? 0) > 0, `${host}: kilo có model (${full.ids.kilo?.length ?? 0})`);
 			const before = Object.keys(base.openrouter);
-			const changed = before.filter((id) => full.openrouter[id] !== base.openrouter[id]);
-			const added = Object.keys(full.openrouter).filter((id) => !(id in base.openrouter));
-			check(before.length > 0 && changed.length === 0, `${host}: model openrouter cũ giữ nguyên từng field (${changed.length}/${before.length} đổi)`);
-			check(added.length === 1 && added[0] === fixture.id, `${host}: thêm đúng model mới (${added.join(",") || "không có"})`);
-			// Cache hỏng và offline: extension không được làm mất model nào.
+			const shown = Object.keys(full.openrouter);
+			const onlyFree = shown.every((id) => id === "openrouter/free" || id.endsWith(":free"));
+			check(onlyFree && shown.includes(fixture.id), `${host}: mặc định chỉ hiện model free còn sống (${shown.length}/${before.length})`);
+			// Bật toàn bộ (cùng file mà /toggle-openrouter ghi).
+			const view = join(box.agent, "openrouter-view.json");
+			writeFileSync(view, JSON.stringify({ all: true }));
+			const all = listModels(host, box).openrouter;
+			const changed = before.filter((id) => all[id] !== base.openrouter[id]);
+			check(before.length > 0 && changed.length === 0 && fixture.id in all, `${host}: bật toàn bộ thì model cũ nguyên từng field (${changed.length}/${before.length} đổi)`);
+			// Cache hỏng và offline: vẫn phải có danh sách dùng được.
+			rmSync(view);
 			writeFileSync(cache, "{}");
 			box.env.PI_OFFLINE = "1";
-			const broken = listModels(host, box);
+			const broken = Object.keys(listModels(host, box).openrouter);
 			delete box.env.PI_OFFLINE;
-			check(before.every((id) => id in broken.openrouter), `${host}: cache hỏng + offline vẫn đủ ${before.length} model openrouter`);
+			check(broken.length > 1 && broken.every((id) => id === "openrouter/free" || id.endsWith(":free")), `${host}: cache hỏng + offline vẫn còn ${broken.length} model free`);
 			const samples = [1, 2, 3].map(() => importMs(host, box)).filter((n) => n !== null).sort((a, b) => a - b);
 			const median = samples[1];
 			check(
