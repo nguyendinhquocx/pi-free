@@ -1,6 +1,6 @@
 # Lớp riêng của quoc (nhánh `quoc/stable`, gốc `v2.11.0`)
 
-Nạp Kilo, và provider `openrouter` sẵn có mặc định chỉ hiện model free live (`local/openrouter-free.ts`). Khác bản gốc ở thư mục `local/` và một dòng `pi.extensions` trong `package.json`.
+Nạp Kilo, AMD Token Lab (lọc theo cùng luật, `local/filtered.ts`), lệnh `/free`, và provider `openrouter` sẵn có mặc định chỉ hiện model free live (`local/openrouter-free.ts`). Khác bản gốc ở thư mục `local/` và một dòng `pi.extensions` trong `package.json`.
 
 Không nạp: global commands, auto-fallback, telemetry, quota monitor, OpenRouter free view, opencode-free.
 
@@ -13,7 +13,13 @@ Không nạp: global commands, auto-fallback, telemetry, quota monitor, OpenRout
 - Chỉ chọn tay. Không đưa vào model-policy hay auto-route cho sub/EP.
 - Nội dung session được gửi cho bên thứ ba: không dùng cho việc nhạy cảm.
 
-## Luật lọc OpenRouter free
+## `/free`
+
+Danh sách model free đạt luật của OpenRouter, Kilo, AMD; chọn là đổi model.
+
+Key AMD: `amd_tokenlab_api_key` trong `~/.pi/free.json`. Vừa thêm key mà chưa thấy model: pi-free chỉ tải lại mỗi giờ, ép bằng cách chạy một lần với `PI_FREE_SYNC_TTL_MS=0`.
+
+## Luật lọc model free
 
 Sửa `~/.pi/agent/openrouter-view.json` rồi mở session mới. Không cần đụng code.
 

@@ -3,18 +3,13 @@
  * luật lọc nằm ở `~/.pi/agent/openrouter-view.json`.
  * `/toggle-openrouter` đổi sang toàn bộ. Model image/classifier giữ nguyên, login giữ nguyên.
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile, rename, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { CACHE, DEFAULTS, VIEW, type View, isGood, readView, writeView } from "./rules.ts";
 
 const PROVIDER = "openrouter";
 const TTL_MS = 6 * 60 * 60 * 1000;
-const AGENT_DIR = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
-const CACHE = join(AGENT_DIR, "openrouter-free.json");
-const VIEW = join(AGENT_DIR, "openrouter-view.json");
-
 type LiveModel = {
 	id: string;
 	name: string;
@@ -61,64 +56,6 @@ async function fetchFree(): Promise<Cache> {
 	return cache;
 }
 
-type View = {
-	all: boolean;
-	minContext: number;
-	minCodingAgent: number;
-	minIntelligence: number;
-	/** Luôn hiện (dùng cho model chưa có điểm nhưng đã thử làm việc thật đạt). */
-	keep: string[];
-	/** Không bao giờ hiện trong view lọc. */
-	block: string[];
-};
-
-const DEFAULTS: View = {
-	all: false,
-	minContext: 500_000,
-	minCodingAgent: 30,
-	minIntelligence: 25,
-	// Đã thử 2026-12-27: tự đọc, sửa bug và qua test.
-	keep: ["prime-intellect/intellect-4:free", "particle-ai/particle-1:free"],
-	block: [],
-};
-
-// Đọc/ghi đồng bộ có chủ ý: không có `await` giữa lúc đọc view và lúc áp, nên refresh nền không đè được lựa chọn vừa toggle.
-function readView(): View {
-	try {
-		const raw = JSON.parse(readFileSync(VIEW, "utf8"));
-		const num = (v: unknown, d: number) => (typeof v === "number" ? v : d);
-		const list = (v: unknown, d: string[]) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : d);
-		return {
-			all: raw?.all === true,
-			minContext: num(raw?.minContext, DEFAULTS.minContext),
-			minCodingAgent: num(raw?.minCodingAgent, DEFAULTS.minCodingAgent),
-			minIntelligence: num(raw?.minIntelligence, DEFAULTS.minIntelligence),
-			keep: list(raw?.keep, DEFAULTS.keep),
-			block: list(raw?.block, DEFAULTS.block),
-		};
-	} catch {
-		return { ...DEFAULTS };
-	}
-}
-
-// Ghi file tạm rồi rename: session khác không đọc phải file rỗng.
-function writeView(view: View) {
-	const temp = `${VIEW}.${process.pid}.tmp`;
-	writeFileSync(temp, JSON.stringify(view, null, 2));
-	renameSync(temp, VIEW);
-}
-
-// Điểm Artificial Analysis do chính API OpenRouter trả về. Chưa có điểm thì phải nằm trong `keep`.
-function isGood(m: LiveModel, view: View) {
-	if (view.block.includes(m.id)) return false;
-	if (view.keep.includes(m.id)) return true;
-	const score = m.benchmarks?.artificial_analysis;
-	return (
-		m.context_length >= view.minContext &&
-		((score?.coding_agent_index ?? -1) >= view.minCodingAgent || (score?.intelligence_index ?? -1) >= view.minIntelligence)
-	);
-}
-
 /** Trả về số model chat đang hiện. */
 function applyView(pi: ExtensionAPI, ctx: ExtensionContext, live: LiveModel[], view: View): number {
 	const registry = ctx.modelRegistry as any;
@@ -145,7 +82,7 @@ function applyView(pi: ExtensionAPI, ctx: ExtensionContext, live: LiveModel[], v
 		}));
 	// Lọc theo danh sách live: catalog còn giữ vài bản ":free" đã bị OpenRouter gỡ (gọi vào là 404).
 	// Chưa có danh sách live (offline lần đầu) thì không chấm được, tạm hiện mọi ":free".
-	const good = new Set(live.filter((m) => isGood(m, view)).map((m) => m.id));
+	const good = new Set(live.filter((m) => isGood(m.id, m.context_length, m.benchmarks?.artificial_analysis, view)).map((m) => m.id));
 	const visible = (m: any) => (live.length === 0 ? m.id.endsWith(":free") : good.has(m.id));
 	const models = view.all ? [...chat, ...added] : [...chat, ...added].filter(visible);
 	if (view.all && added.length === 0) return chat.length;

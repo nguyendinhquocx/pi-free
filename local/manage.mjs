@@ -70,6 +70,7 @@ function sandbox() {
 		LI_CODING_AGENT_DIR: agent,
 		// Key giả: đủ để model hiện trong danh sách, không gọi model nào.
 		KILO_API_KEY: "fake-list-only",
+		AMD_TOKENLAB_API_KEY: "fake-list-only",
 		OPENROUTER_API_KEY: "sk-or-fake-list-only",
 		npm_config_cache: process.env.npm_config_cache || join(process.env.LOCALAPPDATA || homedir(), "npm-cache"),
 	});
