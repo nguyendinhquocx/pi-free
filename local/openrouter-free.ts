@@ -2,6 +2,7 @@
  * Provider `openrouter` có sẵn, mặc định chỉ hiện model free còn sống (theo API live);
  * `/toggle-openrouter` đổi sang toàn bộ. Model image/classifier giữ nguyên, login giữ nguyên.
  */
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -58,9 +59,10 @@ async function fetchFree(): Promise<Cache> {
 	return cache;
 }
 
-async function readShowAll(): Promise<boolean> {
+// Đọc/ghi đồng bộ có chủ ý: không có `await` giữa lúc đọc view và lúc áp, nên refresh nền không đè được lựa chọn vừa toggle.
+function readShowAll(): boolean {
 	try {
-		return JSON.parse(await readFile(VIEW, "utf8"))?.all === true;
+		return JSON.parse(readFileSync(VIEW, "utf8"))?.all === true;
 	} catch {
 		return false;
 	}
@@ -111,22 +113,25 @@ export default function openrouterFree(pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
 		const mine = ++generation;
 		const cache = await readCache();
-		applyView(pi, ctx, cache.models, await readShowAll());
+		applyView(pi, ctx, cache.models, readShowAll());
 		if (Date.now() - cache.fetchedAt < TTL_MS || process.env.PI_OFFLINE) return;
 		// Chạy nền: mạng chậm hay lỗi không được giữ chân session.
 		void fetchFree()
-			.then(async (fresh) => {
-				const showAll = await readShowAll();
-				if (mine === generation) applyView(pi, ctx, fresh.models, showAll);
+			.then((fresh) => {
+				if (mine === generation) applyView(pi, ctx, fresh.models, readShowAll());
 			})
 			.catch((error) => console.debug("openrouter-free:", error?.message));
 	});
 	pi.registerCommand("toggle-openrouter", {
 		description: "OpenRouter: đổi giữa chỉ model free và toàn bộ",
 		handler: async (_args, ctx) => {
-			const showAll = !(await readShowAll());
-			await writeFile(VIEW, JSON.stringify({ all: showAll }));
-			const count = applyView(pi, ctx, (await readCache()).models, showAll);
+			const { models } = await readCache();
+			const showAll = !readShowAll();
+			// Ghi file tạm rồi rename: session khác không đọc phải file rỗng.
+			const temp = `${VIEW}.${process.pid}.tmp`;
+			writeFileSync(temp, JSON.stringify({ all: showAll }));
+			renameSync(temp, VIEW);
+			const count = applyView(pi, ctx, models, showAll);
 			ctx.ui.notify(`OpenRouter: ${showAll ? "toàn bộ" : "chỉ free"} (${count} model)`, "info");
 		},
 	});
