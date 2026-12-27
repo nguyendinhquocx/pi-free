@@ -24,7 +24,7 @@ function deploy(agentDir = AGENT_DIR) {
 	const out = join(stage, "local", "dist");
 	mkdirSync(out, { recursive: true });
 	run(
-		`npx -y esbuild@0.28.1 local/index.ts --bundle --platform=node --format=esm --outfile="${join(out, "index.js")}" --external:@earendil-works/* --log-level=warning`,
+		`npx -y esbuild@0.28.1 local/index.ts --bundle --platform=node --format=esm --outfile="${join(out, "index.ts")}" --external:@earendil-works/* --log-level=warning`,
 	);
 	cpSync(join(ROOT, "provider-failover", "benchmarks.json"), join(out, "benchmarks.json"));
 	cpSync(join(ROOT, "LICENSE"), join(stage, "LICENSE"));
@@ -32,7 +32,7 @@ function deploy(agentDir = AGENT_DIR) {
 	const dirty = run("git status --porcelain").trim() ? "+dirty" : "";
 	writeFileSync(
 		join(stage, "package.json"),
-		JSON.stringify({ name: "pi-free-local", version: `${commit}${dirty}`, type: "module", pi: { extensions: ["./local/dist/index.js"] } }, null, 2),
+		JSON.stringify({ name: "pi-free-local", version: `${commit}${dirty}`, type: "module", pi: { extensions: ["./local/dist/index.ts"] } }, null, 2),
 	);
 	mkdirSync(dirname(dest), { recursive: true });
 	const old = `${stage}.old`;
@@ -113,8 +113,24 @@ function importMs(host, box) {
 		input: "",
 	});
 	// Lấy dòng lớn nhất: gồm import module, không chỉ factory.
-	const times = [...out.matchAll(/pi-free.*index\.js.*?(\d+)ms/g)].map((m) => Number(m[1]));
+	const times = [...out.matchAll(/pi-free.*index\.ts.*?(\d+)ms/g)].map((m) => Number(m[1]));
 	return times.length ? Math.max(...times) : null;
+}
+
+/** Đi hết đường gọi model bằng key giả: server trả lời (kể cả từ chối key) là đạt, lỗi nạp module là rớt. */
+function generation(host, box) {
+	let out;
+	try {
+		out = run(`${host} -p -nc -ns --no-tools --no-session --model kilo/kilo-auto/free "Reply with exactly: PONG" 2>&1`, {
+			env: box.env,
+			cwd: box.home,
+			input: "",
+		});
+	} catch (error) {
+		out = String(error.stdout ?? error.message);
+	}
+	const reached = !/Cannot find (package|module)/i.test(out) && /PONG|\b(401|402|403|429)\b|unauthorized|invalid[^\n]*(key|token)/i.test(out);
+	return { reached, tail: out.trim().slice(-200) };
 }
 
 function gate() {
@@ -132,6 +148,8 @@ function gate() {
 		for (const host of HOSTS) {
 			const base = listModels(host, box, "-ne");
 			const full = listModels(host, box);
+			const call = generation(host, box);
+			check(call.reached, `${host}: gọi model tới được server (${call.tail})`);
 			for (const id of ["kilo", "cline"]) {
 				check((full[id]?.length ?? 0) > 0, `${host}: ${id} có model (${full[id]?.length ?? 0})`);
 			}
