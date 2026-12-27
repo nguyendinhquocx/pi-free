@@ -4,10 +4,10 @@
  */
 import "./env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import cline from "../providers/cline/cline.ts";
 import kilo from "../providers/kilo/kilo.ts";
+import openrouterFree from "./openrouter-free.ts";
 
-const PROVIDERS = { kilo, cline };
+const PROVIDERS = { kilo, "openrouter-free": openrouterFree };
 
 export default async function (pi: ExtensionAPI) {
 	// Một provider lỗi không được kéo provider kia chết theo, nhưng phải báo ra.

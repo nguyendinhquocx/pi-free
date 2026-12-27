@@ -70,7 +70,6 @@ function sandbox() {
 		LI_CODING_AGENT_DIR: agent,
 		// Key giả: đủ để model hiện trong danh sách, không gọi model nào.
 		KILO_API_KEY: "fake-list-only",
-		CLINE_API_KEY: "fake-list-only",
 		OPENROUTER_API_KEY: "sk-or-fake-list-only",
 		npm_config_cache: process.env.npm_config_cache || join(process.env.LOCALAPPDATA || homedir(), "npm-cache"),
 	});
@@ -151,14 +150,16 @@ function gate() {
 			const full = listModels(host, box);
 			const call = generation(host, box);
 			check(call.reached, `${host}: gọi model tới được server (${call.tail})`);
-			for (const id of ["kilo", "cline"]) {
+			for (const id of ["kilo"]) {
 				check((full[id]?.length ?? 0) > 0, `${host}: ${id} có model (${full[id]?.length ?? 0})`);
 			}
 			const before = base.openrouter ?? [];
 			const after = full.openrouter ?? [];
+			const lost = before.filter((id) => !after.includes(id));
+			const added = after.filter((id) => !before.includes(id));
 			check(
-				before.length > 0 && JSON.stringify(before) === JSON.stringify(after),
-				`${host}: openrouter giữ đúng danh sách (${before.length} -> ${after.length})`,
+				before.length > 0 && lost.length === 0 && added.every((id) => id.endsWith(":free")),
+				`${host}: openrouter không mất model (mất ${lost.length}), thêm ${added.length} model :free`,
 			);
 			const samples = [1, 2, 3].map(() => importMs(host, box)).filter((n) => n !== null).sort((a, b) => a - b);
 			const median = samples[1];
