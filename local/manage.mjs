@@ -23,6 +23,7 @@ function deploy(agentDir = AGENT_DIR) {
 	const stage = mkdtempSync(join(backups, "pi-free.new-"));
 	const out = join(stage, "local", "dist");
 	mkdirSync(out, { recursive: true });
+	// Giữ đuôi .ts dù nội dung là JS: Pi nạp .js kiểu native nên import("@earendil-works/pi-ai") lúc chạy sẽ không resolve.
 	run(
 		`npx -y esbuild@0.28.1 local/index.ts --bundle --platform=node --format=esm --outfile="${join(out, "index.ts")}" --external:@earendil-works/* --log-level=warning`,
 	);
