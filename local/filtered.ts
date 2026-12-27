@@ -11,14 +11,17 @@ const done = new WeakSet<object>();
 function wrap(provider: any) {
 	if (typeof provider !== "object" || done.has(provider)) return;
 	done.add(provider);
-	const original = provider.filterModels?.bind(provider);
-	provider.filterModels = (models: any[], credential: unknown) => {
-		const visible = original ? original(models, credential) : models;
-		if (resolveModelView(provider.id) === "all") return visible;
+	const quality = (models: readonly any[]) => {
+		if (resolveModelView(provider.id) === "all") return models;
 		const view = readView();
 		const scores = readScores();
-		return visible.filter((m: any) => isGood(m.id, m.contextWindow, scores.get(m.id), view));
+		return models.filter((m) => isGood(m.id, m.contextWindow, scores.get(m.id), view));
 	};
+	const filterModels = provider.filterModels?.bind(provider);
+	provider.filterModels = (models: any[], credential: unknown) => quality(filterModels ? filterModels(models, credential) : models);
+	// Pi dựng danh sách tạm từ getModels() mỗi lần refresh/đăng ký lại; không lọc ở đây thì model rác lóe lên.
+	const getModels = provider.getModels?.bind(provider);
+	if (getModels) provider.getModels = () => quality(getModels());
 }
 
 export function filtered(pi: ExtensionAPI): ExtensionAPI {

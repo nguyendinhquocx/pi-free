@@ -28,7 +28,7 @@ Sửa `~/.pi/agent/openrouter-view.json` rồi mở session mới. Không cần 
 | `all` | `false` | `true` = hiện toàn bộ (như `/toggle-openrouter`) |
 | `minContext` | `500000` | Context tối thiểu |
 | `minCodingAgent`, `minIntelligence` | `30`, `25` | Điểm Artificial Analysis (lấy từ API OpenRouter), đạt một trong hai |
-| `keep` | Intellect-4, Particle-1 | Luôn hiện: model chưa có điểm nhưng đã thử làm việc thật đạt |
+| `keep` | danh sách sẵn trong `local/rules.ts` | Thêm model luôn hiện (đã thử đạt); được gộp với mặc định, muốn bỏ thì dùng `block` |
 | `block` | `[]` | Không bao giờ hiện |
 
 Model chưa có điểm và chưa nằm trong `keep` thì ẩn. Muốn thêm: cho nó sửa một bug có test, đạt thì ghi vào `keep`.

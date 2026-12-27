@@ -53,7 +53,8 @@ export function readView(): View {
 			minContext: num(raw?.minContext, DEFAULTS.minContext),
 			minCodingAgent: num(raw?.minCodingAgent, DEFAULTS.minCodingAgent),
 			minIntelligence: num(raw?.minIntelligence, DEFAULTS.minIntelligence),
-			keep: list(raw?.keep, DEFAULTS.keep),
+			// Gộp với mặc định để model mới được giữ sau khi nâng cấp; muốn bỏ thì ghi vào `block`.
+			keep: [...new Set([...DEFAULTS.keep, ...list(raw?.keep, [])])],
 			block: list(raw?.block, DEFAULTS.block),
 		};
 	} catch {
