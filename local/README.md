@@ -39,7 +39,7 @@ Chạy từ thư mục này. Không cần `npm install` (esbuild gọi qua `npx`
 
 | Lệnh | Việc |
 |---|---|
-| `node local/manage.mjs gate` | Profile tạm, Pi và Li: có model kilo, openrouter không đổi, thời gian import, `enabledModels` không bị sửa |
+| `node local/manage.mjs gate` | Profile tạm, Pi và Li: có model kilo, openrouter chỉ hiện model đạt luật (bật toàn bộ thì không đổi), thời gian import, `enabledModels` không bị sửa |
 | `node local/manage.mjs deploy` | Bundle vào `~/.pi/agent/extensions/pi-free`; bản trước nằm ở `~/.pi/agent/backups/pi-free` |
 | `node local/manage.mjs check` | Gọi thật 1 câu bằng login hiện tại (cần `/login kilo`) |
 | `node local/manage.mjs upstream vX.Y.Z` | Merge tag vào `candidate/<tag>` rồi chạy gate; không tự gộp |
