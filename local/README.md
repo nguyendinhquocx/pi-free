@@ -13,6 +13,20 @@ Không nạp: global commands, auto-fallback, telemetry, quota monitor, OpenRout
 - Chỉ chọn tay. Không đưa vào model-policy hay auto-route cho sub/EP.
 - Nội dung session được gửi cho bên thứ ba: không dùng cho việc nhạy cảm.
 
+## Luật lọc OpenRouter free
+
+Sửa `~/.pi/agent/openrouter-view.json` rồi mở session mới. Không cần đụng code.
+
+| Khoá | Mặc định | Nghĩa |
+|---|---|---|
+| `all` | `false` | `true` = hiện toàn bộ (như `/toggle-openrouter`) |
+| `minContext` | `500000` | Context tối thiểu |
+| `minCodingAgent`, `minIntelligence` | `30`, `25` | Điểm Artificial Analysis (lấy từ API OpenRouter), đạt một trong hai |
+| `keep` | Intellect-4, Particle-1 | Luôn hiện: model chưa có điểm nhưng đã thử làm việc thật đạt |
+| `block` | `[]` | Không bao giờ hiện |
+
+Model chưa có điểm và chưa nằm trong `keep` thì ẩn. Muốn thêm: cho nó sửa một bug có test, đạt thì ghi vào `keep`.
+
 ## Lệnh
 
 Chạy từ thư mục này. Không cần `npm install` (esbuild gọi qua `npx`).

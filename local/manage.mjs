@@ -163,9 +163,10 @@ function gate() {
 		deploy(box.agent);
 		// Cache giả còn mới: model này luôn phải được thêm, không phụ thuộc mạng.
 		const cache = join(box.agent, "openrouter-free.json");
-		const fixture = { id: "gate/fixture:free", name: "Gate fixture", context_length: 8000, pricing: { prompt: "0", completion: "0" }, supported_parameters: ["tools"] };
+		const fixture = { id: "gate/fixture:free", name: "Gate fixture", context_length: 600000, pricing: { prompt: "0", completion: "0" }, supported_parameters: ["tools"], benchmarks: { artificial_analysis: { coding_agent_index: 50 } } };
+		const junk = { ...fixture, id: "gate/junk:free", benchmarks: { artificial_analysis: { coding_agent_index: 5 } } };
 		for (const host of HOSTS) {
-			writeFileSync(cache, JSON.stringify({ fetchedAt: Date.now(), models: [fixture] }));
+			writeFileSync(cache, JSON.stringify({ fetchedAt: Date.now(), models: [fixture, junk] }));
 			const base = listModels(host, box, "-ne");
 			const full = listModels(host, box, "", fixture.id);
 			const call = generation(host, box);
@@ -174,14 +175,13 @@ function gate() {
 			check((full.ids.kilo?.length ?? 0) > 0, `${host}: kilo có model (${full.ids.kilo?.length ?? 0})`);
 			const before = Object.keys(base.openrouter);
 			const shown = Object.keys(full.openrouter);
-			const onlyFree = shown.every((id) => id === "openrouter/free" || id.endsWith(":free"));
-			check(onlyFree && shown.includes(fixture.id), `${host}: mặc định chỉ hiện model free còn sống (${shown.length}/${before.length})`);
+			check(shown.length === 1 && shown[0] === fixture.id, `${host}: mặc định chỉ hiện model free đạt luật, loại model rác (${shown.join(",") || "không có"})`);
 			// Bật toàn bộ (cùng file mà /toggle-openrouter ghi).
 			const view = join(box.agent, "openrouter-view.json");
 			writeFileSync(view, JSON.stringify({ all: true }));
 			const all = listModels(host, box).openrouter;
 			const changed = before.filter((id) => all[id] !== base.openrouter[id]);
-			check(before.length > 0 && changed.length === 0 && fixture.id in all, `${host}: bật toàn bộ thì model cũ nguyên từng field (${changed.length}/${before.length} đổi)`);
+			check(before.length > 0 && changed.length === 0 && fixture.id in all && junk.id in all, `${host}: bật toàn bộ thì model cũ nguyên từng field (${changed.length}/${before.length} đổi)`);
 			// Cache hỏng và offline: vẫn phải có danh sách dùng được.
 			rmSync(view);
 			writeFileSync(cache, "{}");
