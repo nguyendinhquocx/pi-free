@@ -114,7 +114,7 @@
 	},
 	"pi": {
 		"extensions": [
-			"./dist/index.js"
+			"./local/index.ts"
 		]
 	}
 }
