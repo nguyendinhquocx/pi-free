@@ -31,7 +31,7 @@ Sửa `~/.pi/agent/openrouter-view.json` rồi mở session mới. Không cần 
 | `keep` | danh sách sẵn trong `local/rules.ts` | Thêm model luôn hiện (đã thử đạt); được gộp với mặc định, muốn bỏ thì dùng `block` |
 | `block` | `[]` | Không bao giờ hiện |
 
-Model chưa có điểm và chưa nằm trong `keep` thì ẩn. Muốn thêm: cho nó sửa một bug có test, đạt thì ghi vào `keep`.
+Model chưa có điểm và chưa nằm trong `keep` thì ẩn. Muốn thêm: `node local/manage.mjs try <provider> <model-id>` (cho model sửa bug có test; đạt thì tự ghi vào `keep`).
 
 ## Lệnh
 

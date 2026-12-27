@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Quản lý lớp riêng của pi-free. Lệnh: deploy | gate | check | upstream <tag>
-import { execSync } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -214,6 +214,93 @@ function check() {
 	}
 }
 
+// Bài thử "làm việc được thật": hai bug trong một file. Model chỉ có read/edit, không có shell; test do script này chạy.
+const TRIAL_SRC = `function mergeRanges(ranges) {
+\tconst sorted = ranges.sort((a, b) => a[0] - b[0]);
+\tconst out = [];
+\tfor (const range of sorted) {
+\t\tconst last = out[out.length - 1];
+\t\tif (last && range[0] < last[1]) last[1] = range[1];
+\t\telse out.push(range);
+\t}
+\treturn out;
+}
+module.exports = { mergeRanges };
+`;
+const TRIAL_TEST = `const assert = require("node:assert");
+const { mergeRanges } = require("./ranges.js");
+assert.deepStrictEqual(mergeRanges([[1, 3], [3, 5]]), [[1, 5]]);
+assert.deepStrictEqual(mergeRanges([[1, 10], [2, 3]]), [[1, 10]]);
+const input = [[5, 6], [1, 2]];
+assert.deepStrictEqual(mergeRanges(input), [[1, 2], [5, 6]]);
+assert.deepStrictEqual(input, [[5, 6], [1, 2]]);
+`;
+
+/** `try <provider> <model-id>`: đạt thì giữ model trong `keep`, trượt thì trả `keep` về như cũ. */
+async function tryModel(provider, modelId) {
+	if (!provider || !modelId) throw new Error("dùng: try <provider> <model-id>");
+	const viewFile = join(AGENT_DIR, "openrouter-view.json");
+	const readRaw = () => (existsSync(viewFile) ? JSON.parse(readFileSync(viewFile, "utf8")) : {});
+	const setKeep = (on) => {
+		const view = readRaw();
+		const rest = (view.keep ?? []).filter((id) => id !== modelId);
+		writeFileSync(viewFile, JSON.stringify({ ...view, keep: on ? [...rest, modelId] : rest }, null, 2));
+	};
+	const had = (readRaw().keep ?? []).includes(modelId);
+	const dir = mkdtempSync(join(tmpdir(), "pi-free-try-"));
+	writeFileSync(join(dir, "ranges.js"), TRIAL_SRC);
+	writeFileSync(join(dir, "test.js"), TRIAL_TEST);
+	// Model đang bị ẩn thì không chọn được, nên cho vào keep trước.
+	setKeep(true);
+	const started = Date.now();
+	let error = "";
+	await new Promise((done) => {
+		const child = spawn("li --mode rpc --no-session -nc -ns --tools read,edit", { shell: true, cwd: dir, stdio: ["pipe", "pipe", "ignore"] });
+		const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
+		let buffer = "";
+		const finish = () => {
+			child.stdin.end();
+			setTimeout(() => child.kill(), 2000).unref();
+		};
+		child.on("exit", done);
+		child.stdout.on("data", (chunk) => {
+			buffer += chunk;
+			let n;
+			while ((n = buffer.indexOf("\n")) >= 0) {
+				const line = buffer.slice(0, n);
+				buffer = buffer.slice(n + 1);
+				let event;
+				try {
+					event = JSON.parse(line);
+				} catch {
+					continue;
+				}
+				if (event.command === "set_model") {
+					if (!event.success) {
+						error = event.error;
+						finish();
+					} else {
+						send({ type: "prompt", message: "test.js describes the required behaviour of ranges.js. Read both files, fix ranges.js so every assertion passes. Do not edit test.js." });
+					}
+				}
+				if (event.type === "message_end" && event.message?.errorMessage) error = event.message.errorMessage.slice(0, 160);
+				if (event.type === "agent_end" && !event.willRetry) setTimeout(finish, 3000);
+			}
+		});
+		setTimeout(() => send({ type: "set_model", provider, modelId }), 16_000);
+		setTimeout(finish, 200_000).unref();
+	});
+	let passed = false;
+	try {
+		execSync("node test.js", { cwd: dir, stdio: "ignore" });
+		passed = readFileSync(join(dir, "test.js"), "utf8") === TRIAL_TEST;
+	} catch {}
+	rmSync(dir, { recursive: true, force: true });
+	if (!passed && !had) setKeep(false);
+	console.log(`${passed ? "ĐẠT" : "TRƯỢT"} ${provider}/${modelId} (${Math.round((Date.now() - started) / 1000)}s) ${error}`);
+	if (!passed) process.exitCode = 1;
+}
+
 /** Merge một release tag vào nhánh thử rồi chạy gate. Không tự gộp vào quoc/stable. */
 function upstream(tag) {
 	if (!/^v\d+\.\d+\.\d+$/.test(tag ?? "")) throw new Error("dùng: upstream vX.Y.Z");
@@ -227,10 +314,10 @@ function upstream(tag) {
 	console.log(`Gate PASS. Gộp: git switch quoc/stable && git merge --ff-only candidate/${tag} && node local/manage.mjs deploy`);
 }
 
-const [command, arg] = process.argv.slice(2);
-const commands = { deploy: () => deploy(), gate, check, upstream: () => upstream(arg) };
+const [command, arg, arg2] = process.argv.slice(2);
+const commands = { deploy: () => deploy(), gate, check, try: () => tryModel(arg, arg2), upstream: () => upstream(arg) };
 if (!commands[command]) {
-	console.log("dùng: node local/manage.mjs deploy | gate | check | upstream vX.Y.Z");
+	console.log("dùng: node local/manage.mjs deploy | gate | check | try <provider> <model-id> | upstream vX.Y.Z");
 	process.exit(1);
 }
 commands[command]();
