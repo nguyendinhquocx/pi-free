@@ -76,34 +76,51 @@ function sandbox() {
 	return { home, agent, env };
 }
 
-function listModels(host, box, extra = "") {
+// Liệt kê model qua RPC; nếu có "call" thì chọn model đó và gửi 1 câu (sau session_start, như TUI).
+function listModels(host, box, extra = "", call = "") {
 	const script = `
 		const { spawn } = require("node:child_process");
-		const p = spawn("${host} --mode rpc --no-session -nc -ns ${extra}", { shell: true, stdio: ["pipe", "pipe", "ignore"] });
+		const p = spawn("${host} --mode rpc --no-session -nc -ns --no-tools ${extra}", { shell: true, stdio: ["pipe", "pipe", "ignore"] });
+		const out = { ids: {}, openrouter: {}, reply: "" };
 		let buf = "";
-		const stop = (code) => { p.stdin.end(); process.exitCode = code; };
+		const send = (o) => p.stdin.write(JSON.stringify(o) + "\\n");
+		const stop = () => { process.stdout.write(JSON.stringify(out)); p.stdin.end(); setTimeout(() => process.exit(0), 1500); };
 		p.stdout.on("data", (d) => {
 			buf += d;
-			for (const line of buf.split("\\n")) {
-				try {
-					const j = JSON.parse(line);
-					if (j.command !== "get_available_models") continue;
-					const count = {};
-					for (const m of j.data.models) (count[m.provider] ||= []).push(m.id);
-					for (const ids of Object.values(count)) ids.sort();
-					process.stdout.write(JSON.stringify(count));
-					buf = "";
-					return stop(0);
-				} catch {}
+			let n;
+			while ((n = buf.indexOf("\\n")) >= 0) {
+				const line = buf.slice(0, n);
+				buf = buf.slice(n + 1);
+				let j;
+				try { j = JSON.parse(line); } catch { continue; }
+				if (j.command === "get_available_models") {
+					for (const m of j.data.models) {
+						(out.ids[m.provider] ||= []).push(m.id);
+						if (m.provider === "openrouter") out.openrouter[m.id] = JSON.stringify(m);
+					}
+					if (!"${call}") return stop();
+					send({ type: "set_model", provider: "openrouter", modelId: "${call}" });
+				}
+				if (j.command === "set_model") {
+					if (!j.success) { out.reply = "set_model: " + j.error; return stop(); }
+					send({ type: "prompt", message: "Reply with exactly: PONG" });
+				}
+				if (j.type === "message_end" && j.message?.role === "assistant") {
+					out.reply = j.message.errorMessage || JSON.stringify(j.message.content);
+					return stop();
+				}
 			}
 		});
-		setTimeout(() => p.stdin.write('{"type":"get_available_models"}\\n'), 12000);
-		setTimeout(() => stop(1), 60000).unref();
+		setTimeout(() => send({ type: "get_available_models" }), 12000);
+		setTimeout(stop, 60000).unref();
 	`;
 	const file = join(box.home, "list.cjs");
 	writeFileSync(file, script);
 	return JSON.parse(run(`node "${file}"`, { env: box.env, cwd: box.home }));
 }
+
+const reachedServer = (text) =>
+	!/Cannot find (package|module)/i.test(text) && /PONG|\b(401|402|403|429)\b|unauthorized|authenticat|invalid[^\n]*(key|token)/i.test(text);
 
 function importMs(host, box) {
 	// RPC in timing rồi thoát khi stdin đóng, không cần TTY.
@@ -129,8 +146,7 @@ function generation(host, box) {
 	} catch (error) {
 		out = String(error.stdout ?? error.message);
 	}
-	const reached = !/Cannot find (package|module)/i.test(out) && /PONG|\b(401|402|403|429)\b|unauthorized|invalid[^\n]*(key|token)/i.test(out);
-	return { reached, tail: out.trim().slice(-200) };
+	return { reached: reachedServer(out), tail: out.trim().slice(-200) };
 }
 
 function gate() {
@@ -145,22 +161,28 @@ function gate() {
 	};
 	try {
 		deploy(box.agent);
+		// Cache giả còn mới: model này luôn phải được thêm, không phụ thuộc mạng.
+		const cache = join(box.agent, "openrouter-free.json");
+		const fixture = { id: "gate/fixture:free", name: "Gate fixture", context_length: 8000, pricing: { prompt: "0", completion: "0" }, supported_parameters: ["tools"] };
 		for (const host of HOSTS) {
+			writeFileSync(cache, JSON.stringify({ fetchedAt: Date.now(), models: [fixture] }));
 			const base = listModels(host, box, "-ne");
-			const full = listModels(host, box);
+			const full = listModels(host, box, "", fixture.id);
 			const call = generation(host, box);
-			check(call.reached, `${host}: gọi model tới được server (${call.tail})`);
-			for (const id of ["kilo"]) {
-				check((full[id]?.length ?? 0) > 0, `${host}: ${id} có model (${full[id]?.length ?? 0})`);
-			}
-			const before = base.openrouter ?? [];
-			const after = full.openrouter ?? [];
-			const lost = before.filter((id) => !after.includes(id));
-			const added = after.filter((id) => !before.includes(id));
-			check(
-				before.length > 0 && lost.length === 0 && added.every((id) => id.endsWith(":free")),
-				`${host}: openrouter không mất model (mất ${lost.length}), thêm ${added.length} model :free`,
-			);
+			check(call.reached, `${host}: gọi model kilo tới được server (${call.tail})`);
+			check(reachedServer(full.reply), `${host}: gọi model openrouter mới thêm tới được server (${full.reply.slice(0, 120)})`);
+			check((full.ids.kilo?.length ?? 0) > 0, `${host}: kilo có model (${full.ids.kilo?.length ?? 0})`);
+			const before = Object.keys(base.openrouter);
+			const changed = before.filter((id) => full.openrouter[id] !== base.openrouter[id]);
+			const added = Object.keys(full.openrouter).filter((id) => !(id in base.openrouter));
+			check(before.length > 0 && changed.length === 0, `${host}: model openrouter cũ giữ nguyên từng field (${changed.length}/${before.length} đổi)`);
+			check(added.length === 1 && added[0] === fixture.id, `${host}: thêm đúng model mới (${added.join(",") || "không có"})`);
+			// Cache hỏng và offline: extension không được làm mất model nào.
+			writeFileSync(cache, "{}");
+			box.env.PI_OFFLINE = "1";
+			const broken = listModels(host, box);
+			delete box.env.PI_OFFLINE;
+			check(before.every((id) => id in broken.openrouter), `${host}: cache hỏng + offline vẫn đủ ${before.length} model openrouter`);
 			const samples = [1, 2, 3].map(() => importMs(host, box)).filter((n) => n !== null).sort((a, b) => a - b);
 			const median = samples[1];
 			check(
