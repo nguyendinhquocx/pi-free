@@ -177,7 +177,7 @@ function gate() {
 			const before = Object.keys(base.openrouter);
 			const shown = Object.keys(full.openrouter);
 			check(shown.length === 1 && shown[0] === fixture.id, `${host}: mặc định chỉ hiện model free đạt luật, loại model rác (${shown.join(",") || "không có"})`);
-			// Bật toàn bộ (cùng file mà /toggle-openrouter ghi).
+			// Bật toàn bộ qua file luật.
 			const view = join(box.agent, "openrouter-view.json");
 			writeFileSync(view, JSON.stringify({ all: true }));
 			const all = listModels(host, box).openrouter;

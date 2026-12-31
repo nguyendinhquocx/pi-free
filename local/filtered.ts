@@ -1,6 +1,6 @@
 /**
  * Bọc `pi` để provider của pi-free chỉ hiện model đạt luật, không sửa file upstream.
- * `/toggle-<provider>` sang view "all" thì không lọc.
+ * View "all" (model_view_overrides trong ~/.pi/free.json) thì không lọc. Lệnh `/toggle-*` của pi-free bị chặn.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { resolveModelView } from "../lib/registry.ts";
@@ -27,6 +27,11 @@ function wrap(provider: any) {
 export function filtered(pi: ExtensionAPI): ExtensionAPI {
 	return new Proxy(pi, {
 		get(target, key) {
+			if (key === "registerCommand") {
+				return (name: string, options: any) => {
+					if (!name.startsWith("toggle-")) target.registerCommand(name, options);
+				};
+			}
 			if (key !== "registerProvider") return Reflect.get(target, key);
 			return (...args: any[]) => {
 				wrap(args[0]);

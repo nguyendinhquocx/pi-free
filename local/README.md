@@ -7,7 +7,7 @@ Không nạp: global commands, auto-fallback, telemetry, quota monitor, OpenRout
 ## Dùng
 
 - Kilo: `/login kilo`, rồi `Ctrl+L`.
-- OpenRouter: dùng login sẵn có. Mặc định chỉ hiện model free còn sống; `/toggle-openrouter` đổi sang toàn bộ (nhớ trong `~/.pi/agent/openrouter-view.json`). Làm mới 6 giờ một lần (cache `~/.pi/agent/openrouter-free.json`).
+- OpenRouter: dùng login sẵn có. Mặc định chỉ hiện model free còn sống; không có lệnh toggle; muốn hiện toàn bộ thì đặt `all: true` trong `~/.pi/agent/openrouter-view.json` (Kilo/AMD: `model_view_overrides` trong `~/.pi/free.json`). Làm mới 6 giờ một lần (cache `~/.pi/agent/openrouter-free.json`).
   Giới hạn: danh sách openrouter cố định từ lúc mở session; chọn model mới thêm bằng `--model` trên dòng lệnh có thể chưa nhận.
 - `opencode-free` cố ý không nạp: docs OpenCode chỉ cho dùng model free qua client của họ.
 - Chỉ chọn tay. Không đưa vào model-policy hay auto-route cho sub/EP.
@@ -25,7 +25,7 @@ Sửa `~/.pi/agent/openrouter-view.json` rồi mở session mới. Không cần 
 
 | Khoá | Mặc định | Nghĩa |
 |---|---|---|
-| `all` | `false` | `true` = hiện toàn bộ (như `/toggle-openrouter`) |
+| `all` | `false` | `true` = hiện toàn bộ OpenRouter |
 | `minContext` | `500000` | Context tối thiểu |
 | `minCodingAgent`, `minIntelligence` | `30`, `25` | Điểm Artificial Analysis (lấy từ API OpenRouter), đạt một trong hai |
 | `keep` | danh sách sẵn trong `local/rules.ts` | Thêm model luôn hiện (đã thử đạt); được gộp với mặc định, muốn bỏ thì dùng `block` |

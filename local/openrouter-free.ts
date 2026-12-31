@@ -1,7 +1,7 @@
 /**
  * Provider `openrouter` có sẵn, mặc định chỉ hiện model free còn sống VÀ đủ sức làm việc;
  * luật lọc nằm ở `~/.pi/agent/openrouter-view.json`.
- * `/toggle-openrouter` đổi sang toàn bộ. Model image/classifier giữ nguyên, login giữ nguyên.
+ * Muốn hiện toàn bộ: đặt `all: true` trong file đó. Model image/classifier và login giữ nguyên.
  */
 import { existsSync } from "node:fs";
 import { readFile, rename, writeFile } from "node:fs/promises";
@@ -111,16 +111,5 @@ export default function openrouterFree(pi: ExtensionAPI) {
 				if (mine === generation) applyView(pi, ctx, fresh.models, readView());
 			})
 			.catch((error) => console.debug("openrouter-free:", error?.message));
-	});
-	pi.registerCommand("toggle-openrouter", {
-		description: "OpenRouter: đổi giữa model free đủ dùng và toàn bộ",
-		handler: async (_args, ctx) => {
-			const { models } = await readCache();
-			const view = readView();
-			view.all = !view.all;
-			writeView(view);
-			const count = applyView(pi, ctx, models, view);
-			ctx.ui.notify(`OpenRouter: ${view.all ? "toàn bộ" : "free đủ dùng"} (${count} model)`, "info");
-		},
 	});
 }
